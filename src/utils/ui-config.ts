@@ -2,6 +2,15 @@ import type { CardUiConfig, Cb19GateCardConfig } from "../types";
 
 export const DEFAULT_UI_CONFIG: CardUiConfig = {
   view_mode: "graphic",
+  graphic: {
+    post_style: "classic",
+    wing_style: "classic",
+    post_color: "#C5C6C6",
+    cap_color: "#B2B3B3",
+    wing_color: "#9D9E9E",
+    frame_color: "#2B2A29",
+    hinge_color: "#2B2A29",
+  },
 
   header: {
     enabled: false,
@@ -101,6 +110,10 @@ export function resolveUiConfig(config: Cb19GateCardConfig): CardUiConfig {
 
   return {
     view_mode: ui.view_mode ?? DEFAULT_UI_CONFIG.view_mode,
+    graphic: {
+      ...DEFAULT_UI_CONFIG.graphic,
+      ...ui.graphic,
+    },
 
     header: {
       enabled: ui.header?.enabled ?? DEFAULT_UI_CONFIG.header.enabled,

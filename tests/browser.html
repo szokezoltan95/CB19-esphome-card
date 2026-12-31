@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>CB19 browser smoke fixture</title>
+<style>
+  body { margin:20px; font:14px Arial,sans-serif; background:#f4f4f4; color:#222;
+    --primary-text-color:#222;--secondary-text-color:#666;--primary-color:#039be5;
+    --divider-color:#ccc;--secondary-background-color:#eee;--card-background-color:white; }
+  main { display:grid; grid-template-columns:minmax(0,480px) minmax(0,440px);gap:20px;align-items:start; }
+  ha-card { background:white; display:block; border:1px solid #ccc; }
+  @media(max-width:750px){main{grid-template-columns:1fr}}
+</style>
+<main><div id="editor"></div><div id="card"></div></main>
+<script type="module">
+import { Cb19GateCard } from "../dist/cb19-esphome-card.js";
+const roles = {
+  gate_position:"sensor", motor1_position:"sensor", motor2_position:"sensor",gate_state:"sensor",last_ack:"sensor",
+  moving:"binary_sensor",fully_opened:"binary_sensor",fully_closed:"binary_sensor",pedestrian_opened:"binary_sensor",
+  manual_stop:"binary_sensor",photocell:"binary_sensor",obstruction:"binary_sensor",fc_pedestrian_mode:"select",
+  open:"button",close:"button",stop:"button",pedestrian_open:"button"
+};
+const states={},entities={},devices={};
+for(const name of ["front","rear"]){
+  devices[name]={id:name,name:name+" gate",identifiers:[["esphome",name]]};
+  for(const [role,domain] of Object.entries(roles)){
+    const id=domain+"."+name+"_"+role;
+    entities[id]={entity_id:id,device_id:name,platform:"esphome",original_name:role.replaceAll("_"," ")};
+    let state=domain==="button"?"unknown":domain==="binary_sensor"?"off":"0";
+    if(role==="gate_state")state="Closed";
+    if(role==="fully_closed")state="on";
+    if(role==="fc_pedestrian_mode")state="FC-1 | Enabled (default)";
+    states[id]={state,attributes:{}};
+  }
+}
+const calls=[];
+const hass={states,entities,devices,connection:{},callWS:async ({type})=>Object.values(type.includes("entity_registry")?entities:devices),
+  callService: (...args)=>calls.push(args)};
+const card=document.createElement("cb19-esphome-card"), editor=Cb19GateCard.getConfigElement();
+const config={type:"custom:cb19-esphome-card",...Cb19GateCard.getStubConfig(hass)};
+card.hass=hass; card.preview=true; card.setConfig(config);
+editor.hass=hass;editor.setConfig(config);
+editor.addEventListener("config-changed",e=>{window.current=e.detail.config;card.setConfig(e.detail.config);});
+document.getElementById("editor").append(editor);document.getElementById("card").append(card);
+window.fixture={card,editor,hass,calls};window.current=config;
+</script>
+</html>
