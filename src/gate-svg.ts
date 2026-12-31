@@ -1,7 +1,9 @@
 import { html } from "lit";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
-import { GATE_SVG } from "./gate-art";
-import type { GateStatus, MotorSide } from "./types";
+import { buildGateArt } from "./gate-design";
+import { styleMap } from "lit/directives/style-map.js";
+import { DEFAULT_UI_CONFIG } from "./utils/ui-config";
+import type { GateStatus, MotorSide, GateGraphicConfig } from "./types";
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -46,7 +48,7 @@ function buildRightWingStyle(openness: number): string {
   ].join("; ");
 }
 
-export function renderGateSvg(status: GateStatus, motor1Side: MotorSide) {
+export function gateWingRatios(status: GateStatus, motor1Side: MotorSide) {
   const fallbackGlobalRatio =
     status.position !== null
       ? clamp(status.position / 100, 0, 1)
@@ -92,10 +94,15 @@ export function renderGateSvg(status: GateStatus, motor1Side: MotorSide) {
     }
   }
 
+  return { leftRatio, rightRatio };
+}
+
+export function renderGateSvg(status: GateStatus, motor1Side: MotorSide, graphic: GateGraphicConfig = DEFAULT_UI_CONFIG.graphic) {
+  const { leftRatio, rightRatio } = gateWingRatios(status, motor1Side);
   const leftStyle = buildLeftWingStyle(leftRatio);
   const rightStyle = buildRightWingStyle(rightRatio);
 
-  const svgWithTransforms = GATE_SVG
+  const svgWithTransforms = buildGateArt(graphic)
     .replace(
       '<g id="left-wing-group" data-pivot-x="2252.13" data-pivot-y="3896.42">',
       `<g id="left-wing-group" data-pivot-x="2252.13" data-pivot-y="3896.42" style="${leftStyle}">`
@@ -106,7 +113,13 @@ export function renderGateSvg(status: GateStatus, motor1Side: MotorSide) {
     );
 
   return html`
-    <div class="gate-svg-wrap">
+    <div class="gate-svg-wrap" style=${styleMap({
+      "--cb19-gate-post": graphic.post_color,
+      "--cb19-gate-cap": graphic.cap_color,
+      "--cb19-gate-wing": graphic.wing_color,
+      "--cb19-gate-frame": graphic.frame_color,
+      "--cb19-gate-hinge": graphic.hinge_color,
+    })}>
       ${unsafeHTML(svgWithTransforms)}
     </div>
   `;

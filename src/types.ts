@@ -5,9 +5,23 @@ export type SettingsButtonPosition = "header" | "graphic" | "none";
 export type ActiveEffect = "none" | "pulse" | "blink" | "glow";
 export type ControlName = "open" | "stop" | "close" | "pedestrian";
 
+export type DeepPartial<T> = T extends object ? { [K in keyof T]?: DeepPartial<T[K]> } : T;
+export type PostStyle = "classic" | "square" | "slim" | "masonry";
+export type WingStyle = "classic" | "horizontal" | "vertical" | "solid" | "mesh";
+export interface GateGraphicConfig {
+  post_style: PostStyle;
+  wing_style: WingStyle;
+  post_color: string;
+  cap_color: string;
+  wing_color: string;
+  frame_color: string;
+  hinge_color: string;
+}
+
 export interface Cb19GateCardConfig {
   type: string;
-  controller: string;
+  controller?: string;
+  device_id?: string;
   motor1_side?: MotorSide;
   show_debug?: boolean;
   settings_action?: SettingsAction;
@@ -15,7 +29,7 @@ export interface Cb19GateCardConfig {
   settings_entity?: string;
   settings_device_entity?: string;
   entities?: Partial<GateEntitiesConfig>;
-  ui?: Partial<CardUiConfig>;
+  ui?: DeepPartial<CardUiConfig>;
 }
 
 export interface GateEntitiesConfig {
@@ -84,6 +98,7 @@ export interface AvailableActions {
 
 export interface CardUiConfig {
   view_mode: ViewMode;
+  graphic: GateGraphicConfig;
 
   header: {
     enabled: boolean;

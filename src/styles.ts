@@ -156,6 +156,11 @@ export const cardStyles = css`
     transition: color 0.12s ease, transform 0.12s ease;
   }
 
+  .header-row .settings-btn { position: static; flex-shrink: 0; }
+  .settings-btn:disabled { cursor: default; opacity: .7; }
+  .icon-btn:disabled { cursor: not-allowed; opacity: .55; animation: none !important; }
+  .connection-warning { color: var(--secondary-text-color); font-size: .75rem; text-align:center; }
+
   .settings-btn:hover {
     color: var(--primary-text-color);
     transform: scale(1.08);
@@ -193,6 +198,7 @@ export const cardStyles = css`
   }
 
   .text-panel {
+    position: relative;
     background: var(--secondary-background-color);
     border-radius: 12px;
     padding: 12px;
@@ -200,6 +206,8 @@ export const cardStyles = css`
     flex-direction: column;
     gap: 6px;
   }
+
+  .text-panel:has(.settings-btn) { padding-right: 36px; }
 
   .text-panel-main {
     font-size: 1rem;

@@ -1,5 +1,7 @@
 import { LitElement, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import "./cb19-esphome-card-editor";
+import { canPressButton, createDefaultCardConfig, entityBelongsToDevice, registryEntities } from "./utils/device-discovery";
 import { cardStyles } from "./styles";
 import type {
   ActiveEffect,
@@ -18,6 +20,7 @@ import { resolveUiConfig } from "./utils/ui-config";
 @customElement("cb19-esphome-card")
 export class Cb19GateCard extends LitElement {
   @property({ attribute: false }) public hass: any;
+  @property({ attribute: false }) public preview = false;
   @state() private _config?: Cb19GateCardConfig;
   @state() private _ui: CardUiConfig = resolveUiConfig({
     type: "custom:cb19-esphome-card",
@@ -26,18 +29,23 @@ export class Cb19GateCard extends LitElement {
 
   static styles = [cardStyles];
 
+  static getConfigElement() {
+    return document.createElement("cb19-esphome-card-editor");
+  }
+
+  static getStubConfig(hass: any) {
+    return createDefaultCardConfig(hass);
+  }
+
   public setConfig(config: Cb19GateCardConfig): void {
-    if (!config.controller) {
-      throw new Error("Missing required option: controller");
-    }
 
     const motor1Side = config.motor1_side === "right" ? "right" : "left";
 
     this._config = {
       show_debug: false,
       settings_action: "device_page",
-      motor1_side: motor1Side,
       ...config,
+      motor1_side: motor1Side,
     };
 
     this._ui = resolveUiConfig(this._config);
@@ -58,7 +66,15 @@ export class Cb19GateCard extends LitElement {
     if (!this._config) {
       return null;
     }
-    return buildEntities(this._config);
+    const entities = buildEntities(this._config);
+    // A selected device is authoritative. Never display or invoke an entity
+    // known to belong to another device, even after an entity ID is recycled.
+    if (this._config.device_id && this.hass?.entities) {
+      for (const key of Object.keys(entities) as (keyof GateEntities)[]) {
+        if (entities[key] && !entityBelongsToDevice(this.hass, entities[key], this._config.device_id)) entities[key] = "";
+      }
+    }
+    return entities;
   }
 
   private _wrapperStyle() {
@@ -72,13 +88,17 @@ export class Cb19GateCard extends LitElement {
   }
 
   private _pressButton(entityId: string): void {
-    if (!this.hass || !entityId) {
+    if (!this._canPress(entityId)) {
       return;
     }
 
     this.hass.callService("button", "press", {
       entity_id: entityId,
     });
+  }
+
+  private _canPress(entityId: string): boolean {
+    return !!this._config && canPressButton(this.hass, this._config, entityId, this.preview);
   }
 
   private _formatPercent(value: number | null): string {
@@ -114,6 +134,7 @@ export class Cb19GateCard extends LitElement {
       `--cb19-button-available-bg: ${this._ui.colors.button_available[action]}`,
       `--cb19-icon-default-color: ${this._ui.colors.icon_default[action]}`,
       `--cb19-icon-active-color: ${this._ui.colors.icon_active[action]}`,
+      `--cb19-active-color: ${this._ui.colors.button_active[action]}`,
       `--cb19-icon-available-color: ${this._ui.colors.icon_available[action]}`,
       `--cb19-icon-x: ${x}px`,
       `--cb19-icon-y: ${y}px`,
@@ -144,16 +165,10 @@ export class Cb19GateCard extends LitElement {
   }
 
   private _renderSettingsButton(entities: GateEntities) {
-    const headerWantsButton =
-      this._ui.header.enabled &&
-      this._ui.header.settings_button_position === "header";
-    const graphicWantsButton =
-      !this._ui.header.enabled ||
-      this._ui.header.settings_button_position === "graphic";
-
-    if (!this._ui.settings_button.enabled || this._config?.settings_action === false) {
-      return nothing;
-    }
+    const position = this._ui.header.settings_button_position;
+    const enabled = this._ui.settings_button.enabled && this._config?.settings_action !== false && position !== "none";
+    const headerWantsButton = enabled && this._ui.header.enabled && position === "header";
+    const graphicWantsButton = enabled && !headerWantsButton;
 
     return {
       header: headerWantsButton
@@ -161,6 +176,7 @@ export class Cb19GateCard extends LitElement {
             <button
               class="settings-btn"
               title="Settings"
+              ?disabled=${this.preview}
               @click=${() => this._openSettings(entities)}
             >
               <ha-icon icon="mdi:cog"></ha-icon>
@@ -172,6 +188,7 @@ export class Cb19GateCard extends LitElement {
             <button
               class="settings-btn"
               title="Settings"
+              ?disabled=${this.preview}
               @click=${() => this._openSettings(entities)}
             >
               <ha-icon icon="mdi:cog"></ha-icon>
@@ -256,10 +273,11 @@ export class Cb19GateCard extends LitElement {
     `;
   }
 
-  private _renderTextPanel(status: GateStatus) {
+  private _renderTextPanel(status: GateStatus, settings: unknown = nothing) {
     return html`
       <div class="text-panel">
         <div class="text-panel-main">${status.label}</div>
+        ${settings}
         <div class="text-panel-sub">
           Position: ${this._formatPercent(status.position)} · M1:
           ${this._formatPercent(status.motor1Position)} · M2:
@@ -297,6 +315,8 @@ export class Cb19GateCard extends LitElement {
       showPedestrian,
     ].filter(Boolean).length;
 
+    if (!visibleCount) return nothing;
+
     return html`
       <div class="controls-wrap">
         <div
@@ -313,6 +333,7 @@ export class Cb19GateCard extends LitElement {
                   )}
                   style=${this._buttonStyle("open")}
                   title="Open"
+                  ?disabled=${!this._canPress(entities.openButton)}
                   @click=${() => this._pressButton(entities.openButton)}
                 >
                   <ha-icon icon=${this._ui.icons.open}></ha-icon>
@@ -330,6 +351,7 @@ export class Cb19GateCard extends LitElement {
                   )}
                   style=${this._buttonStyle("stop")}
                   title="Stop"
+                  ?disabled=${!this._canPress(entities.stopButton)}
                   @click=${() => this._pressButton(entities.stopButton)}
                 >
                   <ha-icon icon=${this._ui.icons.stop}></ha-icon>
@@ -347,6 +369,7 @@ export class Cb19GateCard extends LitElement {
                   )}
                   style=${this._buttonStyle("close")}
                   title="Close"
+                  ?disabled=${!this._canPress(entities.closeButton)}
                   @click=${() => this._pressButton(entities.closeButton)}
                 >
                   <ha-icon icon=${this._ui.icons.close}></ha-icon>
@@ -364,6 +387,7 @@ export class Cb19GateCard extends LitElement {
                   )}
                   style=${this._buttonStyle("pedestrian")}
                   title="Pedestrian Open"
+                  ?disabled=${!this._canPress(entities.pedestrianButton)}
                   @click=${() => this._pressButton(entities.pedestrianButton)}
                 >
                   <ha-icon icon=${this._ui.icons.pedestrian}></ha-icon>
@@ -394,7 +418,7 @@ export class Cb19GateCard extends LitElement {
   }
 
   private _openSettings(entities: GateEntities): void {
-    if (!this._config || !this.hass) {
+    if (!this._config || !this.hass || this.preview) {
       return;
     }
 
@@ -403,30 +427,24 @@ export class Cb19GateCard extends LitElement {
       return;
     }
 
-    if (this._config.settings_path) {
-      window.history.pushState(null, "", this._config.settings_path);
-      window.dispatchEvent(new Event("location-changed"));
-      return;
-    }
-
     if (action === "more_info") {
-      const entityId =
-        this._config.settings_entity ||
-        entities.pedestrianMode;
-
-      this.dispatchEvent(
-        new CustomEvent("hass-more-info", {
-          bubbles: true,
-          composed: true,
-          detail: { entityId },
-        })
-      );
+      const entityId = this._config.settings_entity || entities.pedestrianMode;
+      if (!entityId) return;
+      this.dispatchEvent(new CustomEvent("hass-more-info", {
+        bubbles: true, composed: true, detail: { entityId },
+      }));
       return;
     }
 
-    console.warn(
-      "CB19 Gate Card: settings_action is device_page, but no settings_path is configured."
-    );
+    const lookup = this._config.settings_device_entity || entities.gateState || entities.pedestrianMode;
+    const device = this._config.device_id || registryEntities(this.hass).find(e => e.entity_id === lookup)?.device_id;
+    const path = this._config.settings_path || (device ? `/config/devices/device/${encodeURIComponent(device)}` : "");
+    if (path && path.startsWith("/") && !path.startsWith("//")) {
+      window.history.pushState(null, "", path);
+      window.dispatchEvent(new Event("location-changed"));
+    } else {
+      console.warn("CB19 Gate Card: no valid settings path or device is configured.");
+    }
   }
 
   protected render() {
@@ -440,6 +458,8 @@ export class Cb19GateCard extends LitElement {
     }
 
     const status = computeGateStatus(this.hass, entities);
+    const missing = this._config && Object.entries(entities).filter(([,id])=>!id || !this.hass?.states?.[id] || this.hass.states[id].state === "unavailable").map(([key])=>key);
+    const unconfigured = !this._config.controller && !this._config.device_id && !Object.values(this._config.entities??{}).some(Boolean);
     const available = computeAvailableActions(status);
     const settings = this._renderSettingsButton(entities) as {
       header: unknown;
@@ -450,21 +470,23 @@ export class Cb19GateCard extends LitElement {
       <ha-card>
         <div class="wrapper" style=${this._wrapperStyle()}>
           ${this._renderHeader(status, entities)}
+          ${unconfigured ? html`<div class="connection-warning">Select a CB19 device or configure its entity prefix.</div>` : nothing}
 
           ${this._ui.view_mode === "text"
-            ? this._renderTextPanel(status)
+            ? this._renderTextPanel(status, settings.graphic)
             : html`
                 <div class="visual-box">
-                  ${renderGateSvg(status, this._config.motor1_side ?? "left")}
+                  ${renderGateSvg(status, this._config.motor1_side ?? "left",this._ui.graphic)}
                   ${this._renderOverlayFlags(status)}
                   ${settings.graphic as any}
                 </div>
-                ${this._ui.view_mode !== "graphic"
-                  ? this._renderMeta(status)
+                ${this._ui.view_mode === "hybrid"
+                  ? this._renderTextPanel(status)
                   : this._renderMeta(status)}
               `}
 
           ${this._renderControls(entities, status, available)}
+          ${!unconfigured && missing?.length ? html`<div class="connection-warning" title=${missing.join(", ")}>${missing.length} CB19 entities missing or unavailable</div>` : nothing}
           ${this._config.show_debug ? this._renderDebug(entities, status) : nothing}
         </div>
       </ha-card>
@@ -476,4 +498,14 @@ declare global {
   interface HTMLElementTagNameMap {
     "cb19-esphome-card": Cb19GateCard;
   }
+}
+const cards = ((window as any).customCards ??= []);
+if (!cards.some((entry: any) => entry.type === "cb19-esphome-card")) {
+  cards.push({
+    type: "cb19-esphome-card",
+    name: "CB19 ESPHome Card",
+    description: "Dual-wing CB19 gate controller with a visual configuration editor",
+    preview: true,
+    documentationURL: "https://github.com/szokezoltan95/CB19-esphome-card",
+  });
 }
