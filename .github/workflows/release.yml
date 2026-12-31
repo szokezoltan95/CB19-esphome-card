@@ -1,0 +1,140 @@
+name: Publish release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cb19-release-main
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout release source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo "::error::Only stable X.Y.Z versions can be released."
+            exit 1
+          }
+          node -e "const p=require('./package.json'),l=require('./package-lock.json');if(p.version!==l.version||p.version!==l.packages[''].version)throw Error('Package and lockfile versions differ')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Type-check and test
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build HACS distribution
+        run: npm run build
+
+      - name: Stage release files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          test -s dist/cb19-esphome-card.js
+          cp dist/cb19-esphome-card.js release/
+          if [[ -f CHANGELOG.md ]]; then
+            awk -v heading="## $VERSION" '
+              $0 == heading { found=1; next }
+              found && /^## / { exit }
+              found { print }
+            ' CHANGELOG.md > release/release-notes.md
+          fi
+          touch release/release-notes.md
+
+      - name: Upload verified release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cb19-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified files
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: cb19-release
+          path: release
+
+      - name: Publish new version only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          tag="v$VERSION"
+          repo="$GITHUB_REPOSITORY"
+          test -s release/cb19-esphome-card.js
+
+          # Do not overwrite or republish any existing release (including drafts).
+          releases="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -Fxq "$tag" <<< "$releases"; then
+            echo "Release $tag already exists; nothing to publish."
+            exit 0
+          fi
+
+          # Never make an older version the latest release.
+          latest="$(printf '%s\n' "$releases" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$tag" | sort -V | tail -n 1)" != "$tag" ]]; then
+            echo "::error::Refusing to release $tag after $latest."
+            exit 1
+          fi
+
+          # Guard against a pre-existing tag pointing at different source.
+          tags="$(gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name')"
+          if grep -Fxq "$tag" <<< "$tags"; then
+            tagged_sha="$(gh api "repos/$repo/commits/$tag" --jq '.sha')"
+            if [[ "$tagged_sha" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $tag already points to another commit."
+              exit 1
+            fi
+          fi
+
+          notes=(--generate-notes)
+          if grep -q '[^[:space:]]' release/release-notes.md; then
+            notes=(--notes-file release/release-notes.md)
+          fi
+          gh release create "$tag" release/cb19-esphome-card.js \
+            --repo "$repo" --target "$GITHUB_SHA" --title "$tag" --latest "${notes[@]}"

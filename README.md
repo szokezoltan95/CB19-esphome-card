@@ -339,6 +339,10 @@ Legacy prefix-based configurations still work. In device mode only explicitly re
 
 Run `npm ci`, `npm run typecheck`, `npm test` and `npm run build`. Vite produces the single HACS-compatible module in `dist/`. The editor uses Home Assistant selectors when available, with standard form controls as fallback.
 
+### Automated releases
+
+To publish a new stable version, update `package.json` and `package-lock.json` together (for example `npm version minor --no-git-tag-version`), add a matching `## X.Y.Z` section to `CHANGELOG.md`, and merge the changes into `main`. The **Publish release** GitHub Actions workflow validates the version, runs the TypeScript checks and unit tests, builds the JS bundle, and publishes `vX.Y.Z` with `cb19-esphome-card.js` attached for HACS. Existing releases are never replaced. The workflow can also be started manually from the Actions tab on `main` for recovery. No personal access token is required.
+
 ---
 
 ## 🎯 Design Goals
